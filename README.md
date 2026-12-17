@@ -3,7 +3,7 @@
 LITE is a low-cost Unity engine for interactive theater. It brings three live inputs into one game master console:
 
 - **Audience voting.** Audience members scan a QR code and vote from their phones. They don't need to install an app.
-- **Performer controllers.** A phone running [ZIG SIM](https://1-10.github.io/zigsim/) streams its motion sensors over OSC, so a performer can use it as a handheld controller.
+- **Performer controllers.** A phone running ZIG SIM streams its motion sensors over OSC, so a performer can use it as a handheld controller.
 - **Reactive digital set.** An overhead camera reads ArUco markers worn on performers' shoulders, and the digital set responds to where they stand.
 
 Every show-level action is a single method. A sensor, a vote or the game master pressing a button all call that same method, so the manual override is the same code path as the automation. Lighting and sound stay in QLab, which LITE will trigger over OSC (not yet built).
