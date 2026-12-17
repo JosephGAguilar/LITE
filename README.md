@@ -9,8 +9,8 @@ LITE is a low-cost Unity engine for interactive theater. It brings three live in
 Every show-level action is a single method. A sensor, a vote or the game master pressing a button all call that same method, so the manual override is the same code path as the automation. Lighting and sound stay in QLab, which LITE will trigger over OSC (not yet built).
 
 <p align="center">
-  <img src="tilt_kermit.JPG" height="300" alt="A hand holds a phone running ZIG SIM, and a 3D Kermit puppet on screen tilts to match the phone">
-  <img src="Join%20the%20show.png" height="300" alt="Phone voting page asking 'What would Kermit like to eat?' with Apple and Orange options and a 12-second countdown">
+  <img src="./tilt_kermit.JPG" height="300" alt="A hand holds a phone running ZIG SIM, and a 3D Kermit puppet on screen tilts to match the phone">
+  <img src="./Join the show.png" height="300" alt="Phone voting page asking 'What would Kermit like to eat?' with Apple and Orange options and a 12-second countdown">
 </p>
 <p align="center"><em>Left: Kermit follows the tilt of a phone running ZIG SIM. Right: the audience voting page.</em></p>
 
@@ -74,7 +74,7 @@ npm install && npm start      # npm test runs the tests, npm run simulate fakes 
 ArUco detection gives each marker its identity in every frame, so performers' identities don't swap when they cross. If blur makes a known marker undecodable, the tracker follows its last four corners with pyramidal Lucas–Kanade optical flow. It moves the track by the median displacement of those corners, rejects any jump over 150 px, smooths the result with velocity prediction and drops the track after 10 s without a successful decode. Every successful decode re-anchors the track. For reliable detection, a marker should appear at least about 50 px wide. With a 1080p camera covering 7.7 m, that means a marker about 20 cm wide.
 
 <p align="center">
-  <img src="motion_blur.jpg" width="400" alt="Tracker view: a still marker labelled with red coordinates, and a motion-blurred marker in a moving hand labelled with blue optical-flow coordinates">
+  <img src="./motion_blur.jpg" width="400" alt="Tracker view: a still marker labelled with red coordinates, and a motion-blurred marker in a moving hand labelled with blue optical-flow coordinates">
 </p>
 <p align="center"><em>Red coordinates: decoded ArUco position. Blue: optical-flow estimate while the marker is blurred.</em></p>
 
