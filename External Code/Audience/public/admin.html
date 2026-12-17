@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LITE vote admin</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 1.25rem; background: #0e0e12; color: #d8d8de;
+         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 44rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+  label { display: block; margin: .8rem 0 .25rem; color: #9a9aa6; font-size: .85rem; }
+  input, textarea { width: 100%; padding: .55rem; font: inherit; color: inherit; background: #17171d;
+                    border: 1px solid #2c2c36; border-radius: .4rem; }
+  textarea { min-height: 6rem; }
+  .row { display: flex; gap: .6rem; margin-top: 1rem; flex-wrap: wrap; }
+  button { padding: .6rem 1rem; font: inherit; color: inherit; background: #1f2740; border: 1px solid #3a4a7a;
+           border-radius: .4rem; cursor: pointer; }
+  button.warn { background: #2a1a1a; border-color: #6a3a3a; }
+  #live { margin-top: 1.5rem; padding: 1rem; background: #14141a; border: 1px solid #25252e; border-radius: .5rem; }
+  .bar { height: .9rem; background: #2c3a66; border-radius: .3rem; margin: .15rem 0 .6rem; }
+  .meta { color: #9a9aa6; font-size: .9rem; }
+  #error { color: #e08a8a; min-height: 1.2rem; margin-top: .6rem; }
+</style>
+</head>
+<body>
+<h1>LITE vote admin</h1>
+
+<label for="prompt">Question</label>
+<input id="prompt" value="What do you do?">
+<label for="options">Options (one per line, 2 to 8)</label>
+<textarea id="options">Hide in the diner
+Run for the car
+Fight them off</textarea>
+<label for="seconds">Seconds (0 = stay open until you close it)</label>
+<input id="seconds" type="number" min="0" value="20">
+
+<div class="row">
+  <button id="open">Open vote</button>
+  <button id="close">Close now</button>
+  <button id="cancel" class="warn">Cancel</button>
+</div>
+<div id="error"></div>
+
+<div id="callrow" hidden>
+  <div class="meta" style="margin-top:1rem">Call the vote for (ignores the count):</div>
+  <div class="row" id="callbtns" style="margin-top:.4rem"></div>
+</div>
+
+<div id="live">
+  <div class="meta" id="meta">Connecting...</div>
+  <div id="liveprompt" style="margin:.6rem 0;font-weight:600"></div>
+  <div id="bars"></div>
+  <div id="result" class="meta"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var key = new URLSearchParams(location.search).get('key') || '';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function call(path, body) {
+    return fetch(path + '?key=' + encodeURIComponent(key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      $('error').textContent = j.ok ? '' : (j.error || 'Failed');
+    }).catch(function (e) { $('error').textContent = String(e); });
+  }
+
+  $('open').addEventListener('click', function () {
+    var options = $('options').value.split('\n').map(function (s) { return s.trim(); })
+                                    .filter(function (s) { return s.length; });
+    call('/admin/open', { prompt: $('prompt').value, options: options, seconds: Number($('seconds').value) || 0 });
+  });
+  $('close').addEventListener('click', function () { call('/admin/close'); });
+  $('cancel').addEventListener('click', function () { call('/admin/cancel'); });
+
+  var calledFor = '';                       // rebuild the call buttons only when the options change
+  function renderCallButtons(s) {
+    var key2 = s.status === 'open' ? s.voteId + '|' + s.options.join('\u0001') : '';
+    $('callrow').hidden = !key2;
+    if (key2 === calledFor) return;
+    calledFor = key2;
+    var box = $('callbtns'); box.textContent = '';
+    if (!key2) return;
+    s.options.forEach(function (label, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = (i + 1) + '. ' + label;
+      b.addEventListener('click', function () { call('/admin/force', { option: i }); });
+      box.appendChild(b);
+    });
+  }
+
+  function poll() {
+    fetch('/admin/state?key=' + encodeURIComponent(key)).then(function (r) {
+      if (!r.ok) throw new Error('Wrong or missing key (add ?key=... to the address)');
+      return r.json();
+    }).then(function (s) {
+      var left = (s.secondsLeft === null || s.secondsLeft === undefined) ? '' : '  |  ' + s.secondsLeft + ' s left';
+      $('meta').textContent = 'Status: ' + s.status + '  |  ' + s.connected + ' phones connected' + left;
+      $('liveprompt').textContent = s.status === 'idle' ? '' : s.prompt;
+      var bars = $('bars'); bars.textContent = '';
+      var total = (s.counts || []).reduce(function (a, b) { return a + b; }, 0);
+      (s.options || []).forEach(function (label, i) {
+        var n = s.counts[i] || 0;
+        var t = document.createElement('div'); t.textContent = label + ': ' + n;
+        var b = document.createElement('div'); b.className = 'bar';
+        b.style.width = (total ? (100 * n / total) : 0) + '%';
+        bars.appendChild(t); bars.appendChild(b);
+      });
+      renderCallButtons(s);
+      $('result').textContent = s.result
+        ? 'Result: ' + (s.result.winnerIndex >= 0 ? s.result.winnerLabel : 'no votes') +
+          (s.result.forced ? ' (called by you)' : (s.result.tie ? ' (tie broken)' : ''))
+        : '';
+    }).catch(function (e) { $('meta').textContent = String(e.message || e); });
+  }
+  setInterval(poll, 500); poll();
+})();
+</script>
+</body>
+</html>

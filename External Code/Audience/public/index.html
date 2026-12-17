@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Join the show</title>
+<style>
+  /* Deliberately dark and dim: a bright phone screen lights up the house. */
+  :root { color-scheme: dark; --bg: #07070a; --fg: #cfcfd6; --muted: #7d7d88;
+          --line: #2a2a33; --accent: #6f8fd0; --accent-bg: #141a2b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+         justify-content: center; gap: 1rem; max-width: 34rem; margin: 0 auto;
+         padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem
+                  max(1.25rem, env(safe-area-inset-bottom)); }
+  .status { font-size: 0.85rem; color: var(--muted); display: flex; align-items: center; gap: .5rem; }
+  .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: #4caf7a; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0; font-weight: 600; }
+  #timer { font-size: 1.1rem; color: var(--muted); min-height: 1.4rem; }
+  #options { display: flex; flex-direction: column; gap: .75rem; }
+  button.opt { width: 100%; min-height: 4rem; padding: .9rem 1rem; font: inherit; font-size: 1.2rem;
+               text-align: left; color: var(--fg); background: #101015; border: 2px solid var(--line);
+               border-radius: .9rem; touch-action: manipulation; }
+  button.opt[aria-pressed="true"], .opt.chosen { border-color: var(--accent); background: var(--accent-bg); }
+  button.opt:active { background: #181820; }
+  .opt.static { min-height: 3.4rem; display: flex; align-items: center; padding: .7rem 1rem; font-size: 1.1rem;
+                border: 2px solid var(--line); border-radius: .9rem; color: var(--muted); }
+  .opt.static.winner { color: var(--fg); border-color: var(--accent); }
+  #message { color: var(--muted); font-size: 1rem; min-height: 1.4rem; margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting...</span></div>
+  <h1 id="prompt" hidden></h1>
+  <div id="timer"></div>
+  <div id="options"></div>
+  <p id="message"></p>
+  <noscript>This page needs JavaScript to vote.</noscript>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // --- A stable ID per phone, so a reconnecting phone keeps its vote.
+  // crypto.randomUUID() is NOT available over plain http on a local network, so use
+  // getRandomValues (which is), with a Math.random fallback.
+  function makeClientId() {
+    var bytes = new Uint8Array(12);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.prototype.map.call(bytes, function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  }
+  var clientId;
+  try {                                   // localStorage can be blocked (private browsing)
+    clientId = localStorage.getItem('lite-client-id');
+    if (!clientId) { clientId = makeClientId(); localStorage.setItem('lite-client-id', clientId); }
+  } catch (e) {
+    clientId = makeClientId();
+  }
+
+  // --- App state
+  var state = { status: 'idle', voteId: 0, prompt: '', options: [], result: null, myVote: null };
+  var deadline = null;                    // performance.now() value when the vote ends
+
+  function applyPublic(s) {
+    state.status = s.status;
+    state.voteId = s.voteId;
+    state.prompt = s.prompt || '';
+    state.options = s.options || [];
+    state.result = s.result || null;
+    deadline = (typeof s.secondsLeft === 'number') ? performance.now() + s.secondsLeft * 1000 : null;
+  }
+
+  // --- Rendering (textContent only, so prompts can never inject markup)
+  function render() {
+    var promptEl = $('prompt'), optionsEl = $('options'), messageEl = $('message');
+    optionsEl.textContent = '';
+
+    if (state.status === 'idle') {
+      promptEl.hidden = true;
+      messageEl.textContent = 'Waiting for the next question...';
+      $('timer').textContent = '';
+      return;
+    }
+
+    promptEl.hidden = false;
+    promptEl.textContent = state.prompt;
+
+    if (state.status === 'open') {
+      state.options.forEach(function (label, i) {
+        var b = document.createElement('button');
+        b.className = 'opt';
+        b.type = 'button';
+        b.textContent = label;
+        b.setAttribute('aria-pressed', state.myVote === i ? 'true' : 'false');
+        b.addEventListener('click', function () { castVote(i); });
+        optionsEl.appendChild(b);
+      });
+      messageEl.textContent = state.myVote === null
+        ? 'Tap to vote.'
+        : 'Vote received. You can change it until time runs out.';
+    } else {                              // closed
+      var r = state.result;
+      state.options.forEach(function (label, i) {
+        var d = document.createElement('div');
+        d.className = 'opt static' + (r && r.winnerIndex === i ? ' winner' : '') +
+                      (state.myVote === i ? ' chosen' : '');
+        d.textContent = label + (state.myVote === i ? '  (your vote)' : '');
+        optionsEl.appendChild(d);
+      });
+      if (r && r.winnerIndex >= 0) {
+        messageEl.textContent = (r.forced ? 'The story goes: ' : 'The audience chose: ') + r.winnerLabel +
+                                (!r.forced && r.tie ? ' (after a tie)' : '');
+      } else {
+        messageEl.textContent = 'No votes were cast.';
+      }
+      $('timer').textContent = '';
+    }
+  }
+
+  setInterval(function () {               // countdown, from the time left the server reported
+    if (state.status !== 'open' || deadline === null) { if (state.status === 'open') $('timer').textContent = ''; return; }
+    var left = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    $('timer').textContent = left > 0 ? left + ' s left' : 'Time is up...';
+  }, 250);
+
+  // --- Networking
+  var socket = io({ reconnectionDelayMax: 3000 });
+
+  function setConnected(on) {
+    $('status').textContent = on ? 'Connected' : 'Reconnecting...';
+    $('dot').className = 'dot' + (on ? ' on' : '');
+  }
+
+  function sync() {                       // ask the server what's happening right now
+    socket.emit('hello', { clientId: clientId }, function (snap) {
+      if (!snap || snap.error) return;
+      applyPublic(snap);
+      state.myVote = (typeof snap.myVote === 'number') ? snap.myVote : null;
+      render();
+    });
+  }
+
+  function castVote(option) {
+    state.myVote = option;                // optimistic: show the choice immediately
+    render();
+    socket.emit('vote', { voteId: state.voteId, option: option }, function (res) {
+      if (!res || !res.ok) sync();        // rejected (closed, stale, slow down): resync truth
+    });
+  }
+
+  socket.on('connect', function () { setConnected(true); sync(); });
+  socket.on('disconnect', function () { setConnected(false); });
+  socket.on('vote:open', function (s) { applyPublic(s); state.myVote = null; render(); });
+  socket.on('vote:closed', function (s) { applyPublic(s); render(); });
+  socket.on('vote:cancelled', function () { state.status = 'idle'; deadline = null; render(); });
+
+  // A phone that slept may have missed events; refresh when it wakes.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && socket.connected) sync();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
