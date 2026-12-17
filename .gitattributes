@@ -169,3 +169,6 @@ Packages/packages-lock.json linguist-generated
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+tilt_kermit.JPG -filter -diff -merge text=false
+"Join the show.png" -filter -diff -merge text=false
+motion_blur.jpg -filter -diff -merge text=false
